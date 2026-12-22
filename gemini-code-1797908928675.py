@@ -9,9 +9,9 @@ st.set_page_config(
 )
 
 st.title("⚡ Solar & Battery Backup Estimator")
-st.caption("Quick size & budget estimate in 30 seconds — no technical knowledge needed.")
+st.caption("Quick residential hybrid size & budget estimate — no technical knowledge needed.")
 
-# --- 3 Simple Client Questions ---
+# --- 1. Simple Client Load Questions ---
 st.subheader("1. What do you want to run during a power outage?")
 col_a, col_b = st.columns(2)
 with col_a:
@@ -21,8 +21,11 @@ with col_a:
 with col_b:
     ac_count = st.selectbox("Inverter ACs (1.5 Ton)", options=[0, 1, 2, 3], index=1)
     water_pump = st.checkbox("Water Pump (1 HP)", value=False)
-    extra_kw = st.number_input("Any other load? (optional, kW)", min_value=0.0, max_value=50.0, value=0.0, step=0.5)
+    extra_kw = st.number_input(
+        "Any other load? (optional, kW)", min_value=0.0, max_value=20.0, value=0.0, step=0.5
+    )
 
+# --- 2. Backup Duration ---
 st.subheader("2. How many hours of battery backup do you need?")
 backup_choice = st.radio(
     "Select backup time:",
@@ -31,8 +34,35 @@ backup_choice = st.radio(
     index=1,
     label_visibility="collapsed",
 )
-hours_map = {"2 Hours": 2.0, "4 Hours": 4.0, "6 Hours": 6.0, "8 Hours (Overnight)": 8.0}
+hours_map = {
+    "2 Hours": 2.0,
+    "4 Hours": 4.0,
+    "6 Hours": 6.0,
+    "8 Hours (Overnight)": 8.0,
+}
 backup_hours = hours_map[backup_choice]
+
+# --- 3. Brand Selection & Editable PKR Price Lists ---
+st.subheader("3. Select Preferred Brands")
+col_b1, col_b2 = st.columns(2)
+
+# Exact residential hybrid inverter pricing (PKR) by brand & rating
+inverter_prices = {
+    "Solis": {6: 215000, 8: 310000, 10: 410000, 12: 495000},
+    "Inverex": {6: 205000, 8: 295000, 10: 385000, 12: 465000},
+    "GoodWe": {6: 235000, 8: 335000, 10: 440000, 12: 530000},
+}
+
+# Exact battery pricing (PKR) by brand & capacity (kWh)
+battery_prices = {
+    "Dyness": {5: 245000, 10: 490000, 16: 620000},
+    "Pylontech": {5: 255000, 10: 510000, 16: 660000},
+}
+
+with col_b1:
+    selected_inv_brand = st.selectbox("Inverter Brand", list(inverter_prices.keys()))
+with col_b2:
+    selected_batt_brand = st.selectbox("Battery Brand", list(battery_prices.keys()))
 
 # --- Estimate Load Automatically Behind the Scenes ---
 essential_load_kw = 0.0
@@ -51,32 +81,35 @@ if essential_load_kw == 0:
     st.warning("Please select at least one appliance above to see your estimate.")
     st.stop()
 
-# --- Hidden Engineering & Cost Defaults ---
+# --- Hidden Engineering & BOS Settings ---
 with st.expander("Advanced Settings (For Engineers)"):
     dod_pct = st.slider("Battery Usable DoD (%)", 50, 95, 85)
     inv_eff_pct = st.slider("Inverter Efficiency (%)", 80, 98, 93)
-    inv_rate_per_kw = st.number_input("Hybrid Inverter Cost (PKR / kW)", 15000, 80000, 32500, step=2500)
-    battery_unit_kwh = st.number_input("Single Battery Module Size (kWh)", 2.4, 16.0, 5.0, step=0.1)
-    battery_unit_cost = st.number_input("Price per Battery Module (PKR)", 100000, 900000, 255000, step=5000)
     bos_pct = st.slider("Installation, Cables & BOS (%)", 0, 30, 12)
     tariff_pkr = st.number_input("Grid Tariff (PKR / kWh)", 20.0, 120.0, 55.0, step=1.0)
 
-# --- Calculations ---
-standard_inverters = [3.6, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0, 20.0, 25.0, 30.0, 50.0, 100.0]
+# --- Inverter Sizing (6, 8, 10, 12 kW only) ---
+inverter_ratings = [6, 8, 10, 12]
 raw_inverter_kw = essential_load_kw * 1.25
-rec_inverter_kw = next((s for s in standard_inverters if s >= raw_inverter_kw), math.ceil(raw_inverter_kw))
+rec_inverter_kw = next((r for r in inverter_ratings if r >= raw_inverter_kw), 12)
+load_exceeds_max_inv = raw_inverter_kw > 12
 
-required_battery_kwh = (essential_load_kw * backup_hours) / ((dod_pct / 100.0) * (inv_eff_pct / 100.0))
-num_modules = math.ceil(required_battery_kwh / battery_unit_kwh)
-total_installed_kwh = round(num_modules * battery_unit_kwh, 2)
+# --- Battery Sizing (5, 10, 16 kWh options) ---
+battery_options = [5, 10, 16]
+required_battery_kwh = (essential_load_kw * backup_hours) / (
+    (dod_pct / 100.0) * (inv_eff_pct / 100.0)
+)
+rec_battery_kwh = next((b for b in battery_options if b >= required_battery_kwh), 16)
+needs_custom_bank = required_battery_kwh > 16
 
-inv_cost = rec_inverter_kw * inv_rate_per_kw
-batt_cost = num_modules * battery_unit_cost
+# --- Cost Calculations ---
+inv_cost = inverter_prices[selected_inv_brand][rec_inverter_kw]
+batt_cost = battery_prices[selected_batt_brand][rec_battery_kwh]
 subtotal = inv_cost + batt_cost
 bos_cost = subtotal * (bos_pct / 100.0)
 total_cost = subtotal + bos_cost
 
-annual_kwh_shifted = total_installed_kwh * (dod_pct / 100.0) * 365
+annual_kwh_shifted = rec_battery_kwh * (dod_pct / 100.0) * 365
 annual_savings_pkr = annual_kwh_shifted * tariff_pkr
 payback_years = total_cost / annual_savings_pkr if annual_savings_pkr > 0 else 0
 
@@ -85,20 +118,34 @@ st.divider()
 st.subheader("Your Recommended System")
 
 c1, c2, c3 = st.columns(3)
-c1.metric("Hybrid Inverter", f"{rec_inverter_kw:g} kW")
-c2.metric("Lithium Battery", f"{total_installed_kwh:g} kWh", f"{num_modules} × {battery_unit_kwh:g} kWh")
+c1.metric("Hybrid Inverter", f"{rec_inverter_kw} kW", selected_inv_brand)
+c2.metric("Lithium Battery", f"{rec_battery_kwh} kWh", selected_batt_brand)
 c3.metric("Estimated Budget", f"PKR {total_cost:,.0f}", f"~{payback_years:.1f} yr payback")
 
 st.info(
-    f"Estimated running load: **{essential_load_kw:.2f} kW** for **{backup_choice}**. "
+    f"Estimated running load: **{essential_load_kw:.2f} kW** for **{backup_choice}** "
+    f"using **{selected_inv_brand} {rec_inverter_kw} kW** + "
+    f"**{selected_batt_brand} {rec_battery_kwh} kWh**. "
     f"Includes **{bos_pct}%** for installation, protection breakers, and cabling."
 )
+
+if load_exceeds_max_inv:
+    st.warning(
+        f"Your selected load (~{essential_load_kw:.2f} kW, min {raw_inverter_kw:.1f} kW inverter) "
+        "exceeds the largest single residential option (12 kW). Consider paralleling inverters or a commercial setup."
+    )
+
+if needs_custom_bank:
+    st.warning(
+        f"Your backup requirement (~{required_battery_kwh:.1f} kWh usable/installed) exceeds the 16 kWh single option. "
+        "For 20 kWh or more, connect multiple 5 kWh modules (e.g., 4 × 5 kWh)."
+    )
 
 summary_df = pd.DataFrame(
     {
         "Item": [
-            f"Hybrid Inverter ({rec_inverter_kw:g} kW)",
-            f"LiFePO4 Battery Bank ({num_modules} × {battery_unit_kwh:g} kWh)",
+            f"{selected_inv_brand} Hybrid Inverter ({rec_inverter_kw} kW)",
+            f"{selected_batt_brand} LiFePO4 Battery ({rec_battery_kwh} kWh)",
             f"Installation & BOS ({bos_pct}%)",
             "Total Estimated Cost",
         ],
