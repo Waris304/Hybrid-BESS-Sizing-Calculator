@@ -48,15 +48,15 @@ col_b1, col_b2 = st.columns(2)
 
 # Exact residential hybrid inverter pricing (PKR) by brand & rating
 inverter_prices = {
-    "Solis": {6: 215000, 8: 310000, 10: 410000, 12: 495000},
+    "Solis": {6: 195000, 8: 240000, 10: 410000, 12: 495000},
     "Inverex": {6: 205000, 8: 295000, 10: 385000, 12: 465000},
     "GoodWe": {6: 235000, 8: 335000, 10: 440000, 12: 530000},
 }
 
 # Exact battery pricing (PKR) by brand & capacity (kWh)
 battery_prices = {
-    "Dyness": {5: 245000, 10: 490000, 16: 620000},
-    "Pylontech": {5: 255000, 10: 510000, 16: 660000},
+    "Dyness": {5: 235000, 10: 470000, 16: 590000},
+    "Pylontech": {5: 245000, 10: 490000, 16: 610000},
 }
 
 with col_b1:
